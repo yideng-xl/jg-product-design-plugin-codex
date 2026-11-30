@@ -39,7 +39,9 @@ description: 独立只读审核技术标书，对照招标真源、响应与证�
 | 修复复审 | 同一批次全部输入、上轮报告、必改项编号、修复差异及新哈希 | 逐项销号，并重跑全量门禁和受影响页面；不能仅查旧问题而漏掉新伤 |
 | 发布前对比 | 待发布版本、已授权的认可成稿（如有）、Skill/测试 diff、精确提交路径、测试和扫描记录 | 内容、结构、证据与发布范围一致；认可成稿缺席时标明未做相对质量对比，不虚构差距 |
 
-配置至少核对 `historical_paths`、`target`、`goods_records`、`hardware_required`、`bom`、`warranty_years`、`scoring_sections`、`unverified_performance_patterns`、`formatting`、`image_policy`、`require_ref_indexes`。具体字段见编制 Skill 的 [配置契约](../write-technical-bid/references/acceptance-gates.md)。从真源独立核对配置是否漏填或为了变绿禁用检查；不能只验证配置自洽。纯软件范围可不适用硬件检查，但须有真源依据，不能为了跳过 BOM 改开关。
+审核输入必须附带未经归一化的原母版 DOCX 路径及 SHA256；配置 `template` 或命令 `--template` 指向该原母版。缺原母版即未通过，不以认可成稿代替。角色 B 在第 0 轮和每轮复审必须执行原母版 vs 候选稿 OOXML 基线 Diff，分别报告继承项与新增区。禁止仅凭 `bid_gate` 无字体漂移或 PDF 视觉检查宣称母版未改。
+
+配置至少核对 `template`、`historical_paths`、`target`、`goods_records`、`hardware_required`、`bom`、`warranty_years`、`scoring_sections`、`unverified_performance_patterns`、`formatting`、`image_policy`、`require_ref_indexes`。具体字段见编制 Skill 的 [配置契约](../write-technical-bid/references/acceptance-gates.md)。从真源独立核对配置是否漏填或为了变绿禁用检查；不能只验证配置自洽。纯软件范围可不适用硬件检查，但须有真源依据，不能为了跳过 BOM 改开关。
 
 只比较两份规范差异、局部措辞修改、编制侧日常自检，或用户明确排除终验时，不自动启动整本裁判；用户明确要求只读审核时仍适用，范围写清，不擅自扩大到修改或发布。
 
@@ -54,7 +56,7 @@ description: 独立只读审核技术标书，对照招标真源、响应与证�
 复测示意（从编制 Skill 根目录运行，路径由本轮实际审核目录替换）：
 
 ```text
-python scripts/bid_gate.py audit review/candidate.docx --config review/migration.json --pdf review/candidate.pdf --images review/images-copy.json --report review/gate-recheck.json
+python scripts/bid_gate.py audit review/candidate.docx --template review/template.docx --config review/migration.json --pdf review/candidate.pdf --images review/images-copy.json --report review/gate-recheck.json
 ```
 
 退出 0 只证明已运行的机器检查通过；退出 2 一票否决。异常退出、超时、渲染失败、报告缺失都判未通过，不能当作没有错误。当前脚本可能漏检新机制，人工实证同样具有否决效力；错误码全集与别名以清单及当轮脚本为准，不依赖摘要里的名称猜测。

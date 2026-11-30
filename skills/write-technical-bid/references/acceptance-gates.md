@@ -61,11 +61,31 @@ operating_terminals采用弱化默认满足时，设备结构响应必须写默�
 
 ## 标题、列表与字体门禁
 
+必须在当轮配置提供 `template` 原母版 DOCX 路径，或为 `baseline` / `audit` / `repair` / `run` 传入 `--template`。`audit` 在 formatting 中分开输出 `template_baseline_diff` 和 `added_content`，母版差异错误码统一为 `template_baseline_diff`，详情含 kind 与定位。`run` 在修复前阻断母版差异；带母版的 repair 仅规范新增正文，不修写冻结区。省略母版只保留旧版无基线检查能力，不能用于正式母版继承验收。
+
+基线对比全部固有样式（保留 ID、name 和完整属性）、原编号定义、节属性、原文段落及直接格式、表格属性/网格、固定行单元格及表头标记。新增内容可插入；空白段落为填充位置，空白单元格可填，项目单位/项目名称冒号后的值可追加，明确“…”行表示数据行扩展。固定标题、说明与不可填行不允许改写；复制的母版表格同样继承冻结规则。编辑器 rsid 和书签不属于格式属性，不作为排版差异。母版原段不套新增区字体/缩进要求；表格与图片使用各自版式，新增正文按 profile 校验有效继承字体、字号及段距。
+
+只读命令（不需要 PDF，不代表整本终验）：
+
+```sh
+python3 scripts/bid_gate.py baseline candidate.docx --template template.docx --config migration.json --report baseline.json
+```
+
+不传 config 时只检查母版基线；传 config 时同时检查新增正文。完整终验仍须 `audit --template template.docx` 加 PDF、图片清单及独立裁判。检查不会为取得绿灯自动改写母版或扩展豁免。
+
+仓库一键回归（仓库根目录；Python 环境先安装 `tests/requirements.txt`，另需 Node）：
+
+```sh
+bash scripts/check-bid-template.sh
+# 指定 Python 环境并追加只读实稿冒烟：
+BID_CHECK_PYTHON=/path/to/venv/bin/python bash scripts/check-bid-template.sh candidate.docx --template template.docx --config migration.json --report /tmp/baseline.json
+```
+
 当轮 `formatting` 必填，缺失即停止 run 预检。由目标框架实际使用的段落直接格式核定 `font`、`size_half_points` 及 `spacing`（before、after、line、lineRule）；不要只读 Normal 样式默认值。`required_headings` 为本轮应独立成章的精确标题与 level，项目标题仅存本次配置。`max_list_items` 默认50，超过阈值须拆分真实分组，不能按输出值抬高阈值。
 
-`bid_format.normalize(document, profile)` 在最终保存前执行，`repair --config` 同样调用。统一正文与标题的 rFonts 四个槽位、sz/szCs 和 spacing；保留应答颜色、高亮、下划线、书签与 REF 域。表格和图片保留各自版式，不能为了正文一致将表内小字或图片单倍行距改坏。独立章节精确匹配后赋予对应 Heading，不按“加粗”猜测所有段落的语义。
+`bid_format.normalize(document, profile, template=原母版路径)` 在最终保存前执行，`repair --config` 同样调用。仅对新增正文与标题统一 rFonts 四个槽位、sz/szCs 和 spacing；母版固有样式、编号和段落冻结；保留应答颜色、高亮、下划线、书签与 REF 域。表格和图片保留各自版式，不能为了正文一致将表内小字或图片单倍行距改坏。独立章节精确匹配后赋予对应 Heading，不按“加粗”猜测所有段落的语义。
 
-标题使用标准 Heading1–Heading9 样式ID，大纲级别与同一多级 numId 一致，样式 numPr、段落 numPr、编号级别 pStyle 互相对应。新 abstractNum 必须有唯一八位十六进制 nsid，避免 Word 将迁入的编号定义合并；按 OOXML 属性顺序保存。多级章节使用 hybridMultilevel，省略显式 lvlRestart，采用上级标题触发的标准重启；兼容模式中显式重启值可能使中间级别变成空编号，heading_restart_compatibility 将其阻断。各节一级列表及每个上级条目下的子列表分别分配 numId 和 startOverride=1，同组允许穿插说明、表格或图片，不与下一节继续滚号。
+标题按 w:name（heading 1–9，大小写不敏感）及 outlineLvl 识别，数字 styleId 同样合法，禁止重命名原 styleId 或改写其引用。存在母版时保留其大纲、字体、行距、编号及直接格式；新增标题使用实际样式绑定，不能强制套 HeadingN。新 abstractNum 必须有唯一八位十六进制 nsid，避免 Word 将迁入的编号定义合并；按 OOXML 属性顺序保存。多级章节使用 hybridMultilevel，省略显式 lvlRestart，采用上级标题触发的标准重启；兼容模式中显式重启值可能使中间级别变成空编号，heading_restart_compatibility 将其阻断。各节一级列表及每个上级条目下的子列表分别分配 numId 和 startOverride=1，同组允许穿插说明、表格或图片，不与下一节继续滚号。
 
 硬失败包括 missing_format_profile、heading_numbering_binding、missing_independent_heading、multiple_chapter_number_instances、numbering_identity_missing/collision、list_cross_section_continuation、list_restart_missing、list_ordinal_overflow、font_size_drift 和 paragraph_spacing_drift。修复后重跑全部内容、图片与渲染门禁，刷新 REF 缓存；不得把章节号改成手写文字规避绑定检查。
 

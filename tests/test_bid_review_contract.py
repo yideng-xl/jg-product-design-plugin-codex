@@ -11,6 +11,16 @@ REVIEW = ROOT / "skills/review-technical-bid"
 
 
 class BidReviewContract(unittest.TestCase):
+    def test_reviewer_requires_original_template_at_round_zero_and_rechecks(self):
+        skill=(REVIEW/'SKILL.md').read_text()
+        checklist=(REVIEW/'references/judge-checklists.md').read_text()
+        for source in (skill,checklist):
+            for required in ('原母版','--template','第 0 轮','复审','OOXML'):
+                self.assertIn(required,source)
+        self.assertIn('template_baseline_diff',checklist)
+        self.assertIn('w:name',checklist)
+        self.assertNotIn('Heading1–9',checklist)
+
     def test_audit_instructions_do_not_bind_roles_to_named_models(self):
         # Provider names belong in runtime evidence, not reusable role contracts.
         model_names = re.compile(

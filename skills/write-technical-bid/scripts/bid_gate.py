@@ -169,9 +169,21 @@ def normalize_cell_widths(table):
             cursor+=tc.grid_span
 
 
-def repair(input_path, output_path, report_path=None, formatting=None):
+def repair(input_path, output_path, report_path=None, formatting=None, template=None):
     if Path(input_path).resolve() == Path(output_path).resolve():
         raise ValueError('输入与输出必须不同，禁止覆盖原稿')
+    if template is not None:
+        if Path(output_path).resolve()==Path(template).resolve():raise ValueError('禁止覆盖母版')
+        from bid_format import normalize
+        from template_baseline import compare
+        d=Document(input_path);baseline,_,_=compare(d,template)
+        if baseline['errors']:raise ValueError(baseline)
+        result={'template_baseline_diff':baseline,'changes':[], 'input_sha256':digest(input_path)}
+        if formatting:result['formatting']=normalize(d,formatting,template)
+        Path(output_path).parent.mkdir(parents=True,exist_ok=True);d.save(output_path)
+        result['output_sha256']=digest(output_path)
+        if report_path:write_json(report_path,result)
+        return result
     d = Document(input_path);changes = []
     for ti, table in enumerate(d.tables):
         changes.extend({'table': ti, **x} for x in clean_ghost_columns(table))
@@ -275,10 +287,19 @@ def repair(input_path, output_path, report_path=None, formatting=None):
 def audit_docx(input_path, config):
     d = Document(input_path);errors = []
     from bid_format import audit as audit_format, ordinary_body, heading_level
-    errors.extend(audit_format(d,config.get('formatting')))
+    template=config.get('template')
+    template_result=None;inherited_nodes=set();inherited_tables=set()
+    if template:
+        from bid_format import audit_template
+        template_result=audit_template(d,config.get('formatting'),template)
+        from template_baseline import compare
+        _,inherited_nodes,inherited_tables=compare(d,template)
+        errors.extend(template_result['errors'])
+    else:errors.extend(audit_format(d,config.get('formatting')))
     format_metrics={'heading_paragraphs_checked':sum(bool(heading_level(p)) for p in d.paragraphs),
                     'ordinary_body_paragraphs_checked':sum(ordinary_body(d,p) for p in d.paragraphs),
                     'required_body_first_line_characters':2}
+    if template_result:format_metrics.update(template_result)
     from lxml import etree
     chunks=[]
     for part in d.part.package.parts:
@@ -309,6 +330,7 @@ def audit_docx(input_path, config):
     for ti, table in enumerate(d.tables):
         widths = [int(x.get(qn('w:w'), '0')) for x in table._tbl.tblGrid]
         for ri,tr in enumerate(table._tbl.tr_lst):
+            if tr in inherited_nodes:continue
             prop=tr.trPr
             offset=lambda name:int(prop.find(qn('w:'+name)).get(qn('w:val'),'0')) if prop is not None and prop.find(qn('w:'+name)) is not None else 0
             before,after=offset('gridBefore'),offset('gridAfter')
@@ -331,10 +353,11 @@ def audit_docx(input_path, config):
         if '技术规范或评分要求标题' in text(table._tbl) and not any('REF ' in (x.text or '') for x in table._tbl.xpath('.//w:instrText')):
             errors.append({'code':'plain_scoring_index','table':ti})
         for j, width in enumerate(widths):
-            if width < 200:errors.append({'code': 'ghost_column', 'table': ti, 'column': j, 'twip': width})
+            if width < 200 and table._tbl not in inherited_tables:errors.append({'code': 'ghost_column', 'table': ti, 'column': j, 'twip': width})
         for ri, row in enumerate(table.rows):
+            if row._tr in inherited_nodes:continue
             if ri and row._tr.xpath('./w:trPr/w:tblHeader'):errors.append({'code': 'nonfirst_header', 'table': ti, 'row': ri})
-        if table._tbl.xpath('.//w:keepNext'):errors.append({'code': 'table_keep_next', 'table': ti})
+            if row._tr.xpath('.//w:keepNext'):errors.append({'code': 'table_keep_next', 'table': ti,'row':ri})
         # Unknowns may remain in a separately delivered issues file, never guarantee cells or a declaration.
         value = text(table._tbl)
         if re.search(r'保证值|投标人.*响应|无负偏差|投标文件响应', value) and re.search(r'需确认|待核|暂不能判定', value):
@@ -396,7 +419,9 @@ def audit_docx(input_path, config):
                 while e is not None and e.tag == qn('w:p') and not text(e).strip():e=e.getnext()
                 if e is not None and e.tag == qn('w:tbl'):found = True
         if not found:errors.append({'code': 'missing_scoring_index', 'title':title})
-    return {'blacklist': black, 'errors': errors, 'formatting':format_metrics, 'docx_sha256': digest(input_path)}
+    result={'blacklist': black, 'errors': errors, 'formatting':format_metrics, 'docx_sha256': digest(input_path)}
+    result['template_baseline_diff']=template_result['template_baseline_diff'] if template_result else {'status':'not_checked','reason':'missing_template'}
+    return result
 
 
 def audit_render(pdf_path, figures=None, expected_tables=None):
@@ -511,15 +536,15 @@ def audit(input_path,config,report_path,pdf=None,images=None):
 
 def run(args):
     from bid_images import apply
-    config=json.loads(Path(args.config).read_text());work=Path(args.work_dir);work.mkdir(parents=True,exist_ok=True)
+    config=getattr(args,'template_config',None) or json.loads(Path(args.config).read_text());work=Path(args.work_dir);work.mkdir(parents=True,exist_ok=True)
     source=Path(args.input)
     preflight=audit_docx(source,config)
-    blocked=[e for e in preflight['errors'] if e['code'] in {'bom_preflight','missing_format_profile'}]
+    blocked=[e for e in preflight['errors'] if e['code'] in {'bom_preflight','missing_format_profile','template_baseline_diff'}]
     if blocked:
         write_json(work/'gate.json',{'status':'failed','stage':'input_preflight','errors':blocked,'blacklist':preflight['blacklist']})
         return 2
     # The candidate remains reviewable even when a semantic preflight blocks final acceptance.
-    repair(source,work/'clean.docx',work/'repair.json',config.get('formatting'))
+    repair(source,work/'clean.docx',work/'repair.json',config.get('formatting'),config.get('template'))
     apply(work/'clean.docx',work/'candidate.docx',work/'images.json',config.get('image_policy',{}),work/'figures')
     for attempt in range(1,args.max_attempts+1):
         render_dir=work/f'render-{attempt}'
@@ -534,7 +559,7 @@ def run(args):
             return 0
         fixable={'blank_page','title_table_split','single_character_header_wrap','nonfirst_header','table_keep_next','ghost_column','table_grid_mismatch','cell_width_mismatch','row_omission_width_mismatch'}
         if not all(e['code'] in fixable for e in result['errors']) or attempt==args.max_attempts:break
-        repair(work/'candidate.docx',work/'retry.docx',work/f'repair-{attempt}.json',config.get('formatting'))
+        repair(work/'candidate.docx',work/'retry.docx',work/f'repair-{attempt}.json',config.get('formatting'),config.get('template'))
         shutil.move(work/'retry.docx',work/'candidate.docx')
         manifest=json.loads((work/'images.json').read_text());manifest['docx_sha256']=digest(work/'candidate.docx');write_json(work/'images.json',manifest)
     # Never promote a failing candidate to the requested deliverable or lower thresholds to get green.
@@ -543,17 +568,43 @@ def run(args):
 
 def main():
     p=argparse.ArgumentParser(description=__doc__);sub=p.add_subparsers(dest='mode',required=True)
+    baseline=sub.add_parser('baseline',help='只读母版基线及新增正文格式检查；不代表整本终验')
+    baseline.add_argument('input');baseline.add_argument('--template',required=True)
+    baseline.add_argument('--config');baseline.add_argument('--report',required=True)
     for mode in ['repair','audit','run']:
         s=sub.add_parser(mode);s.add_argument('input');s.add_argument('--output',required=mode!='audit')
         s.add_argument('--report',required=mode in ['audit','repair']);s.add_argument('--config',required=mode!='repair')
+        s.add_argument('--template',help='原母版 DOCX；只读比对，冻结固有内容')
         if mode=='audit':s.add_argument('--pdf');s.add_argument('--images')
         if mode=='run':s.add_argument('--work-dir',required=True);s.add_argument('--renderer',required=True);s.add_argument('--max-attempts',type=int,choices=[1,2,3],default=3)
     a=p.parse_args()
+    protected={Path(a.input).resolve()}
+    if a.template:protected.add(Path(a.template).resolve())
+    config=json.loads(Path(a.config).read_text()) if a.config else {}
+    if config.get('template'):protected.add(Path(config['template']).resolve())
+    for name in ('output','report','images'):
+        value=getattr(a,name,None)
+        if value and Path(value).resolve() in protected:
+            p.error('输出或报告路径不能覆盖输入与原母版')
+    if a.mode=='baseline':
+        from template_baseline import compare
+        from bid_format import audit_template
+        config=json.loads(Path(a.config).read_text()) if a.config else {}
+        d=Document(a.input)
+        result=audit_template(d,config.get('formatting'),a.template) if a.config else {'template_baseline_diff':compare(d,a.template)[0]}
+        errors=result.get('errors',result['template_baseline_diff']['errors'])
+        result.update(status='failed' if errors else 'passed',docx_sha256=digest(a.input))
+        write_json(a.report,result)
+        print(json.dumps(result,ensure_ascii=False));return 2 if errors else 0
     if a.mode=='repair':
         config=json.loads(Path(a.config).read_text()) if a.config else {}
-        repair(a.input,a.output,a.report,config.get('formatting'));return 0
-    if a.mode=='run':return run(a)
-    result=audit(a.input,json.loads(Path(a.config).read_text()),a.report,a.pdf,a.images)
+        repair(a.input,a.output,a.report,config.get('formatting'),a.template or config.get('template'));return 0
+    config=json.loads(Path(a.config).read_text())
+    if a.template:config['template']=a.template
+    if a.mode=='run':
+        a.template_config=config
+        return run(a)
+    result=audit(a.input,config,a.report,a.pdf,a.images)
     print(json.dumps({'status':result['status'],'errors':result['errors']},ensure_ascii=False));return 2 if result['errors'] else 0
 
 

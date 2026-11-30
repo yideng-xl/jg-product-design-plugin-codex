@@ -19,8 +19,8 @@
 
 两角色均遵守入口 Skill 的执行体独立和信息隔离要求：切换不同模型时仍须新建无编写上下文的审核任务，或为每个角色新开不继承父上下文的只读独立子代理。优先采用不同厂商的模型减少同源盲区；厂商与模型选择不属于输入契约。只交接待审产物、真源和门禁证据，双方提交独立结论前不互看报告，不接收编写者自我结论作为判断依据。
 
-1. **Pre-flight 真源与配置。** 框架、通用/专用规范、澄清、评分、货物清单、基础版逐项登记来源和适用项目。效力冲突不自行取宽松要求。扫描正文、表格、附录和供货范围；“是否、编码、电压、采购申请、租赁”字段同时核对字段名、原值与交付动作。动态黑名单覆盖历史客户、项目、排除包；白名单仅真正确认目标与供应商。排查同公司其他产品术语污染，不能照抄项目事实进通用 Skill。
-2. **机器门禁全量执行与 OOXML。** 不仅读取 passed：核对配置完整性、哈希、错误清单和现行代码。标题四绑定为 Heading1–9、outlineLvl、同一多级 numId、lvl/pStyle；abstractNum 有唯一八位 nsid、hybridMultilevel 且无显式 lvlRestart。小列表按节和父项独立 numId、startOverride=1；大序号用 Word 实读。字体、字号、段距来自当轮框架直接格式；正文 firstLineChars=200 与字号对应 firstLine，无 hanging 或手打空白，并检查 widowControl。表格/图片/标题/原规范编号等按各自规则，不能套正文格式。
+1. **Pre-flight 真源与配置。** 第 0 轮及每轮复审必须提供原母版路径和哈希，先执行 `bid_gate.py baseline candidate.docx --template template.docx --report baseline.json`；再在完整 audit 中传入同一母版。逐项核对样式、编号、固有段落和表格骨架，`template_baseline_diff` 为硬失败。仅凭无字体漂移或 PDF 视觉检查不能证明母版未改。 框架、通用/专用规范、澄清、评分、货物清单、基础版逐项登记来源和适用项目。效力冲突不自行取宽松要求。扫描正文、表格、附录和供货范围；“是否、编码、电压、采购申请、租赁”字段同时核对字段名、原值与交付动作。动态黑名单覆盖历史客户、项目、排除包；白名单仅真正确认目标与供应商。排查同公司其他产品术语污染，不能照抄项目事实进通用 Skill。
+2. **机器门禁全量执行与 OOXML。** 不仅读取 passed：核对配置完整性、哈希、错误清单和现行代码。标题按 `w:name`（大小写不敏感的 heading 1–9）与 `outlineLvl` 识别，样式 ID、编号和直接格式以原母版为准，数字 ID 合法；新增标题核对实际样式、有效大纲层级与 numPr/lvl/pStyle，禁止硬编码样式 ID；abstractNum 有唯一八位 nsid、hybridMultilevel 且无显式 lvlRestart。小列表按节和父项独立 numId、startOverride=1；大序号用 Word 实读。字体、字号、段距来自当轮框架直接格式；正文 firstLineChars=200 与字号对应 firstLine，无 hanging 或手打空白，并检查 widowControl。表格/图片/标题/原规范编号等按各自规则，不能套正文格式。
 3. **多模态全量渲染与 Word 实测。** PDF 每页检查空白、标题与首表/首段分离、竖条窄列、半页异常空白、文字截断、单字表头。每行 gridBefore + gridSpan 总和 + gridAfter = 网格列数；tcW = 所跨 gridCol 总宽，省略列宽也一致；无小于 200 twip 幽灵列，只有首表头行 tblHeader，无表内 keepNext。Word 实测导航、列表重启、刷新 REF 与缓存，不能用 PDF 代替。若复用此前 Word 实读，须证明 DOCX、编号部件、标题顺序和 REF 均未变；否则重测。
 4. **负对照与发布安全。** 隔离重跑已知缺陷稿或合成样本，预期退出 2 并命中对应错误码；单测全过不代替负对照。核对 Skill、配置、模板、测试 diff 无专名与本机路径，无业务产物。记录完整命令、版本、退出码、原件/副本哈希。未获准读旧稿时使用合成样本，不越权取证。
 5. **定稿对比与裁决。** 按条款与实质内容对比认可成稿，量化 audit 错误数、活 REF 数、表格/图片计数、旧名及特殊字段覆盖率，分清职责边界与实质差距；不用人类成稿中的厂房、产能或业绩自动补技术稿。汇总双方结果、必改项与未查范围，仅以全部适用硬门禁成立作通过结论。
@@ -33,6 +33,7 @@
 
 | 类别 | 错误码 |
 |---|---|
+| 母版冻结区 | `template_baseline_diff` |
 | 预检即停 | `bom_preflight`、`missing_format_profile` |
 | 内容、承诺与响应 | `old_entity`、`missing_hardware_skeleton`、`goods_special_field`、`warranty_not_unique`、`unresolved_warranty`、`unverified_performance`、`unresolved_commitment`、`unresolved_guarantee`、`operating_terminals`、`duplicate_special_answer`、`imprecise_special_index`、`all_see_elsewhere`、`missing_scoring_index`、`plain_scoring_index`、`invalid_reference_index`、`markdown_residue` |
 | 编号与格式 | `heading_numbering_binding`、`missing_independent_heading`、`multiple_chapter_number_instances`、`numbering_identity_missing`、`numbering_identity_collision`、`invalid_numbering_reference`、`heading_restart_compatibility`、`list_cross_section_continuation`、`list_restart_missing`、`list_ordinal_overflow`、`body_first_line_indent_drift`、`font_size_drift`、`paragraph_spacing_drift` |
